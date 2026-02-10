@@ -1,3 +1,4 @@
+//apps/dashboard/src/app/pages/dashboard/components/task-panel/task-panel.component.ts
 import { Component, HostListener, input, output, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {

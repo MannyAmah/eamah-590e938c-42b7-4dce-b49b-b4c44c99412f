@@ -1,4 +1,3 @@
-// apps/api/src/tasks/tasks.service.ts
 import {
   ForbiddenException,
   Injectable,
@@ -40,7 +39,6 @@ export class TasksService {
       throw new ForbiddenException('Viewers cannot create tasks');
     }
 
-    // Set order to the next position within the org
     const maxOrder = await this.taskRepo
       .createQueryBuilder('t')
       .select('MAX(t.order)', 'max')
@@ -65,17 +63,13 @@ export class TasksService {
     userId: string,
     filters?: { status?: string; category?: string },
   ) {
-    const membership = await this.getMembershipOrThrow(organizationId, userId);
+    // ✅ membership check only — viewers are allowed to READ all tasks in the org
+    await this.getMembershipOrThrow(organizationId, userId);
 
     const qb = this.taskRepo
       .createQueryBuilder('t')
       .where('t.organizationId = :orgId', { orgId: organizationId })
       .orderBy('t.order', 'ASC');
-
-    // Viewer can only see their own tasks
-    if (membership.role === Role.VIEWER) {
-      qb.andWhere('t.createdById = :userId', { userId });
-    }
 
     if (filters?.status) {
       qb.andWhere('t.status = :status', { status: filters.status });
@@ -91,12 +85,8 @@ export class TasksService {
     const task = await this.taskRepo.findOne({ where: { id } });
     if (!task) throw new NotFoundException('Task not found');
 
-    const membership = await this.getMembershipOrThrow(task.organizationId, userId);
-
-    // Viewer can only see own tasks
-    if (membership.role === Role.VIEWER && task.createdById !== userId) {
-      throw new ForbiddenException('Access denied');
-    }
+    // ✅ viewers can READ any task in org as long as they are members
+    await this.getMembershipOrThrow(task.organizationId, userId);
 
     return task;
   }
@@ -104,11 +94,11 @@ export class TasksService {
   async update(id: string, dto: UpdateTaskDto, userId: string) {
     const task = await this.findOne(id, userId);
     const membership = await this.getMembershipOrThrow(task.organizationId, userId);
+
     if (membership.role === Role.VIEWER) {
       throw new ForbiddenException('Viewers cannot update tasks');
     }
 
-    // Prevent moving ownership/org via DTO even if someone tries
     const unsafe = dto as any;
     delete unsafe.organizationId;
     delete unsafe.createdById;
@@ -121,6 +111,7 @@ export class TasksService {
   async remove(id: string, userId: string) {
     const task = await this.findOne(id, userId);
     const membership = await this.getMembershipOrThrow(task.organizationId, userId);
+
     if (membership.role === Role.VIEWER) {
       throw new ForbiddenException('Viewers cannot delete tasks');
     }
@@ -138,7 +129,6 @@ export class TasksService {
     const taskIds = Array.isArray(dto.taskIds) ? dto.taskIds : [];
     if (taskIds.length === 0) return { reordered: true };
 
-    // Validate: every taskId belongs to this organization
     const found = await this.taskRepo
       .createQueryBuilder('t')
       .select(['t.id'])

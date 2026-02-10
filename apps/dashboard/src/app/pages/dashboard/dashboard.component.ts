@@ -1,4 +1,4 @@
-//apps/dashboard/src/app/pages/dashboard/dashboard.component.ts
+// apps/dashboard/src/app/pages/dashboard/dashboard.component.ts
 import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AuthService } from '../../services/auth.service';
@@ -29,7 +29,7 @@ import { OrgSettingsComponent } from './components/org-settings/org-settings.com
       <!-- Header -->
       <app-header
         [organizations]="organizations()"
-        [currentOrgId]="auth.orgId()"
+        [currentOrgId]="currentOrgId()"
         [userEmail]="auth.user()?.email ?? null"
         [role]="auth.role()"
         (orgChanged)="onOrgSwitch($event)"
@@ -51,7 +51,7 @@ import { OrgSettingsComponent } from './components/org-settings/org-settings.com
               <app-task-panel
                 [tasks]="allTasks()"
                 [loading]="loading()"
-                [canEdit]="auth.role() !== 'Viewer'"
+                [canEdit]="auth.role() !== 'Viewer' && !!currentOrgId()"
                 (taskCreate)="onTaskCreate($event)"
                 (taskUpdate)="onTaskUpdate($event)"
                 (taskDelete)="onTaskDelete($event)"
@@ -59,13 +59,13 @@ import { OrgSettingsComponent } from './components/org-settings/org-settings.com
               />
             }
             @case ('users') {
-              <app-user-management [orgId]="auth.orgId()" />
+              <app-user-management [orgId]="currentOrgId()" />
             }
             @case ('audit') {
-              <app-audit-logs [orgId]="auth.orgId()" [role]="auth.role()" />
+              <app-audit-logs [orgId]="currentOrgId()" [role]="auth.role()" />
             }
             @case ('org-settings') {
-              <app-org-settings [orgId]="auth.orgId()" />
+              <app-org-settings [orgId]="currentOrgId()" />
             }
           }
         </div>
@@ -79,6 +79,9 @@ export class DashboardComponent implements OnInit {
   loading = signal(true);
   activeTab = signal<DashboardTab>('tasks');
 
+  // ✅ single source of truth for org selection inside the dashboard
+  currentOrgId = signal<string | null>(null);
+
   constructor(
     readonly auth: AuthService,
     private readonly tasksService: TasksService,
@@ -86,27 +89,56 @@ export class DashboardComponent implements OnInit {
   ) {}
 
   ngOnInit() {
+    // restore org from storage if present
+    const storedOrg = localStorage.getItem('jwt_org');
+    this.currentOrgId.set(storedOrg || this.auth.orgId() || null);
+
     this.orgsService.list().subscribe({
-      next: (orgs) => this.organizations.set(orgs),
+      next: (orgs) => {
+        this.organizations.set(orgs);
+
+        // ✅ ensure we always have a valid org selected
+        const curr = this.currentOrgId();
+        const exists = curr && orgs.some((o) => o.id === curr);
+
+        if (!exists) {
+          const first = orgs[0]?.id ?? null;
+          this.currentOrgId.set(first);
+          if (first) localStorage.setItem('jwt_org', first);
+        }
+
+        this.loadTasks();
+      },
+      error: (err) => {
+        console.error('[Dashboard] Failed to load orgs', err);
+        this.loading.set(false);
+      },
     });
-    this.loadTasks();
   }
 
   onOrgSwitch(orgId: string) {
     localStorage.setItem('jwt_org', orgId);
+    this.currentOrgId.set(orgId);
+
     this.loading.set(true);
     this.tasksService.list(orgId).subscribe({
       next: (tasks) => {
         this.allTasks.set(tasks);
         this.loading.set(false);
       },
-      error: () => this.loading.set(false),
+      error: (err) => {
+        console.error('[Dashboard] Failed to load tasks for org', orgId, err);
+        this.loading.set(false);
+      },
     });
   }
 
   onTaskCreate(result: TaskFormResult) {
-    const orgId = this.auth.orgId();
-    if (!orgId) return;
+    const orgId = this.currentOrgId();
+    if (!orgId) {
+      console.warn('[Dashboard] Create task blocked: no organization selected');
+      return;
+    }
 
     this.tasksService
       .create({
@@ -120,11 +152,15 @@ export class DashboardComponent implements OnInit {
         next: (task) => {
           this.allTasks.update((prev) => [...prev, task]);
         },
+        error: (err) => {
+          console.error('[Dashboard] Create task failed', err);
+        },
       });
   }
 
   onTaskUpdate(result: TaskFormResult) {
     if (!result.id) return;
+
     this.tasksService
       .update(result.id, { ...result.data, status: result.data.status as TaskStatus })
       .subscribe({
@@ -133,6 +169,7 @@ export class DashboardComponent implements OnInit {
             prev.map((t) => (t.id === updated.id ? updated : t)),
           );
         },
+        error: (err) => console.error('[Dashboard] Update task failed', err),
       });
   }
 
@@ -141,6 +178,7 @@ export class DashboardComponent implements OnInit {
       next: () => {
         this.allTasks.update((prev) => prev.filter((t) => t.id !== id));
       },
+      error: (err) => console.error('[Dashboard] Delete task failed', err),
     });
   }
 
@@ -151,26 +189,33 @@ export class DashboardComponent implements OnInit {
           prev.map((t) => (t.id === updated.id ? updated : t)),
         );
       },
+      error: (err) => console.error('[Dashboard] Drop update failed', err),
     });
 
-    const orgId = this.auth.orgId();
+    const orgId = this.currentOrgId();
     if (orgId) {
-      this.tasksService.reorder(orgId, event.containerIds).subscribe();
+      this.tasksService.reorder(orgId, event.containerIds).subscribe({
+        error: (err) => console.error('[Dashboard] Reorder failed', err),
+      });
     }
   }
 
   private loadTasks() {
-    const orgId = this.auth.orgId();
+    const orgId = this.currentOrgId();
     if (!orgId) {
       this.loading.set(false);
       return;
     }
+
     this.tasksService.list(orgId).subscribe({
       next: (tasks) => {
         this.allTasks.set(tasks);
         this.loading.set(false);
       },
-      error: () => this.loading.set(false),
+      error: (err) => {
+        console.error('[Dashboard] Load tasks failed', err);
+        this.loading.set(false);
+      },
     });
   }
 }

@@ -1,3 +1,4 @@
+//apps/dashboard/src/app/components/task-card/task-card.component.ts
 import { Component, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
@@ -5,7 +6,7 @@ export interface TaskVM {
   id: string;
   title: string;
   description: string | null;
-  category: string;
+  category : string;
   status: string;
   order: number;
   createdById: string;

@@ -1,9 +1,12 @@
+//apps/dashboard/src/app/pages/dashboard/components/task-panel/task-panel.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Component, signal } from '@angular/core';
+import { By } from '@angular/platform-browser';
+
 import { TaskPanelComponent } from './task-panel.component';
 import { TaskVM } from '../../../../components/task-card/task-card.component';
-import { Component, signal } from '@angular/core';
+import { TaskFormResult } from '../../../../components/task-form/task-form.component';
 
-// Host component to provide inputs
 @Component({
   standalone: true,
   imports: [TaskPanelComponent],
@@ -21,15 +24,51 @@ class TestHostComponent {
 }
 
 describe('TaskPanelComponent', () => {
-  let host: TestHostComponent;
   let fixture: ComponentFixture<TestHostComponent>;
+  let host: TestHostComponent;
   let panel: TaskPanelComponent;
 
   const mockTasks: TaskVM[] = [
-    { id: '1', title: 'Work Task 1', description: '', category: 'Work', status: 'Todo', order: 0 },
-    { id: '2', title: 'Personal Task 1', description: '', category: 'Personal', status: 'InProgress', order: 1 },
-    { id: '3', title: 'Work Task 2', description: '', category: 'Work', status: 'Done', order: 2 },
-    { id: '4', title: 'Personal Task 2', description: null, category: 'Personal', status: 'Todo', order: 3 },
+    {
+      id: '1',
+      title: 'Work Task 1',
+      description: '',
+      category: 'Work',
+      status: 'Todo',
+      order: 0,
+      createdById: 'u1',
+      organizationId: 'org1',
+    },
+    {
+      id: '2',
+      title: 'Personal Task 1',
+      description: '',
+      category: 'Personal',
+      status: 'InProgress',
+      order: 1,
+      createdById: 'u1',
+      organizationId: 'org1',
+    },
+    {
+      id: '3',
+      title: 'Work Task 2',
+      description: '',
+      category: 'Work',
+      status: 'Done',
+      order: 2,
+      createdById: 'u2',
+      organizationId: 'org1',
+    },
+    {
+      id: '4',
+      title: 'Personal Task 2',
+      description: null,
+      category: 'Personal',
+      status: 'Todo',
+      order: 3,
+      createdById: 'u2',
+      organizationId: 'org1',
+    },
   ];
 
   beforeEach(async () => {
@@ -39,25 +78,24 @@ describe('TaskPanelComponent', () => {
 
     fixture = TestBed.createComponent(TestHostComponent);
     host = fixture.componentInstance;
+
     host.tasks.set(mockTasks);
     fixture.detectChanges();
 
-    // Get the TaskPanelComponent instance
-    const panelEl = fixture.debugElement.children[0];
-    panel = panelEl.componentInstance;
+    panel = fixture.debugElement.query(By.directive(TaskPanelComponent)).componentInstance;
   });
 
   describe('computed signals', () => {
     it('should calculate todoCount correctly', () => {
-      expect(panel.todoCount()).toBe(2); // Task 1 and Task 4
+      expect(panel.todoCount()).toBe(2);
     });
 
     it('should calculate inProgressCount correctly', () => {
-      expect(panel.inProgressCount()).toBe(1); // Task 2
+      expect(panel.inProgressCount()).toBe(1);
     });
 
     it('should calculate completedCount correctly', () => {
-      expect(panel.completedCount()).toBe(1); // Task 3
+      expect(panel.completedCount()).toBe(1);
     });
 
     it('should return all tasks when category filter is All', () => {
@@ -189,16 +227,21 @@ describe('TaskPanelComponent', () => {
       const createSpy = jest.fn();
       panel.taskCreate.subscribe(createSpy);
 
-      panel.onFormSave({
-        id: null,
-        title: 'New Task',
-        description: '',
-        category: 'Work',
-        status: 'Todo',
-      });
+      const payload: TaskFormResult = {
+        data: {
+          title: 'New Task',
+          description: '',
+          category: 'Work',
+          status: 'Todo',
+        },
+      };
+
+      panel.onFormSave(payload);
 
       expect(createSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'New Task' }),
+        expect.objectContaining({
+          data: expect.objectContaining({ title: 'New Task' }),
+        }),
       );
     });
 
@@ -206,28 +249,38 @@ describe('TaskPanelComponent', () => {
       const updateSpy = jest.fn();
       panel.taskUpdate.subscribe(updateSpy);
 
-      panel.onFormSave({
+      const payload: TaskFormResult = {
         id: '1',
-        title: 'Updated Task',
-        description: '',
-        category: 'Work',
-        status: 'Todo',
-      });
+        data: {
+          title: 'Updated Task',
+          description: '',
+          category: 'Work',
+          status: 'Todo',
+        },
+      };
+
+      panel.onFormSave(payload);
 
       expect(updateSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ id: '1', title: 'Updated Task' }),
+        expect.objectContaining({
+          id: '1',
+          data: expect.objectContaining({ title: 'Updated Task' }),
+        }),
       );
     });
 
     it('should close form after save', () => {
       panel.formVisible.set(true);
+
       panel.onFormSave({
-        id: null,
-        title: 'Task',
-        description: '',
-        category: 'Work',
-        status: 'Todo',
+        data: {
+          title: 'Task',
+          description: '',
+          category: 'Work',
+          status: 'Todo',
+        },
       });
+
       expect(panel.formVisible()).toBe(false);
     });
   });
